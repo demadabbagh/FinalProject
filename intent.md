@@ -287,12 +287,13 @@ All modules below have **equal priority** and are all required for final deliver
 - **Team:** 2 people.
 - **Timeline:** about 6 months (final delivery around June 2027).
 - **Academic deliverables:** requirements document (SRS), design document, prototype, final presentation and project book.
-- **Tech stack:** TBD (to be chosen for best fit).
+- **Tech stack:** decided. See CLAUDE.md, "Tech Stack".
 
 ## 10. Open Questions
 
-- Technology stack (frontend, backend, database, ML, local LLM).
-- Deployment target (local demo vs. cloud server).
+- Final cloud hosting provider (the system runs locally with Docker Compose for now and is cloud-ready).
+- Specific local LLM model (chosen by testing on Hebrew, Arabic and English).
+- Barcode library (ZXing vs. html5-qrcode, chosen after device testing).
 - Minimum data threshold for enabling forecasting (cold start).
 - Exact rules for dynamic retraining and dynamic forecast horizon.
 - Dependency map between services (which module requires which).
