@@ -42,7 +42,8 @@ Smart multi-tenant **web app** for supermarket management and decision support (
 
 ## Workflow
 
-- **Git:** one **branch per feature**, merged through a pull request. Never commit directly to `main`. Commit or push only when the user asks.
+- **Git:** one **branch per feature**, merged through a pull request. Never commit directly to `main`.
+- **The user makes all commits.** Claude never runs `git commit` or `git push`, and never opens PRs. When work is ready, tell the user which files changed and suggest a commit message.
 - **Testing: everything must be tested.** Every feature ships with tests. Pay special attention to:
   - tenant isolation and permission checks,
   - financial and payroll calculations,
