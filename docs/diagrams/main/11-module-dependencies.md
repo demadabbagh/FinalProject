@@ -1,7 +1,7 @@
 # Module dependencies
 
 How the system is divided into modules, which module needs which, and which module owns each table.
-Source: [intent.md §3.3](../../../intent.md) and the team's decisions D1 to D33 (2026-12-17).
+Source: [intent.md §3.3](../../../intent.md), and the team's decisions D1 to D53 in the dependency study (2026-12-17 to 2026-12-23).
 
 - **Modular Monolith:** one application and one database, divided into **17 modules**: the 13 services, plus KRN, PLT, MD and IMP.
 - **All 13 services are always on** for every store, with equal priority. "Optional" below never means less important. It only describes what happens when data is missing.
@@ -22,12 +22,12 @@ flowchart TB
         direction LR
         IMP["<b>IMP</b> Import<br/>optional: SAL, INV, PRM"]
         RPT["<b>RPT</b> Reporting<br/>optional: 9 modules"]
-        ALR["<b>ALR</b> Alerts<br/>optional: events of 6 modules"]
+        ALR["<b>ALR</b> Alerts<br/>optional: events of 8 modules"]
         AST["<b>AST</b> Smart Assistant<br/>optional: all modules"]
     end
     subgraph L4["Layer 4: planning & intelligence"]
         direction LR
-        REC["<b>REC</b> Smart Recommendations<br/>optional: FCS, PUR, FIN, PRM, RET"]
+        REC["<b>REC</b> Smart Recommendations<br/>optional: FCS, PUR, TGT, FIN, PRM, RET"]
         FIN["<b>FIN</b> Financial Calculations<br/>optional: SAL, INV, RET, EMP"]
         TGT["<b>TGT</b> Sales Targets<br/>optional: FCS"]
         PUR["<b>PUR</b> Purchase Management<br/>optional: FCS, SAL"]
@@ -87,25 +87,25 @@ flowchart TB
 
 A row depends on a column. **H** = required (hard), **S** = optional (soft), empty = no dependency. Rows and columns are in layer order, so every letter is below the diagonal: this proves that there is no cycle.
 
-| ↓ depends on → | PLT | MD | PRM | SAL | EMP | INV | RET | FCS | PUR | TGT | FIN | REC | IMP |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **MD** | H |  |  |  |  |  |  |  |  |  |  |  |  |
-| **PRM** |  | H |  |  |  |  |  |  |  |  |  |  |  |
-| **SAL** |  | H | S |  |  |  |  |  |  |  |  |  |  |
-| **EMP** | H | S |  |  |  |  |  |  |  |  |  |  |  |
-| **INV** |  | H |  | S |  |  |  |  |  |  |  |  |  |
-| **RET** |  | H |  | S |  | H |  |  |  |  |  |  |  |
-| **FCS** |  | H | S | H |  | S | S |  |  |  |  |  |  |
-| **PUR** |  | H |  | S |  | H |  | S |  |  |  |  |  |
-| **TGT** |  |  |  | H |  |  |  | S |  |  |  |  |  |
-| **FIN** |  |  |  | S | S | S | S |  |  |  |  |  |  |
-| **REC** |  | H | S | H |  | H | S | S | S |  | S |  |  |
-| **IMP** |  | H | S | S |  | S |  |  |  |  |  |  |  |
-| **RPT** |  |  |  | S | S | S | S | S | S | S | S | S |  |
-| **ALR** | H | S |  | S |  | S | S |  |  | S |  |  | S |
-| **AST** | H | S | S | S | S | S | S | S | S | S | S | S | S |
+| ↓ depends on → | PLT | MD | PRM | SAL | EMP | INV | RET | FCS | PUR | TGT | FIN | REC | IMP | RPT |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **MD** | H |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **PRM** |  | H |  |  |  |  |  |  |  |  |  |  |  |  |
+| **SAL** |  | H | S |  |  |  |  |  |  |  |  |  |  |  |
+| **EMP** | H | S |  |  |  |  |  |  |  |  |  |  |  |  |
+| **INV** |  | H |  | S |  |  |  |  |  |  |  |  |  |  |
+| **RET** |  | H |  | S |  | H |  |  |  |  |  |  |  |  |
+| **FCS** |  | H | S | H |  | S | S |  |  |  |  |  |  |  |
+| **PUR** |  | H |  | S |  | H |  | S |  |  |  |  |  |  |
+| **TGT** |  |  |  | H |  |  |  | S |  |  |  |  |  |  |
+| **FIN** |  |  |  | S | S | S | S |  |  |  |  |  |  |  |
+| **REC** |  | H | S | H |  | H | S | S | S | S | S |  |  |  |
+| **IMP** |  | H | S | S |  | S |  |  |  |  |  |  |  |  |
+| **RPT** |  |  |  | S | S | S | S | S | S | S | S | S |  |  |
+| **ALR** | H | S |  | S |  | S | S |  |  | S |  | S | S | S |
+| **AST** | H | S | S | S | S | S | S | S | S | S | S | S | S | S |
 
-Between the business modules there are **14 required** and **22 optional** dependencies (not counting PLT, RPT, ALR and AST). No module has a required dependency on FCS, REC, RPT, ALR or AST, which keeps the system useful from day one.
+Between the business modules there are **14 required** and **23 optional** dependencies (not counting PLT, RPT, ALR and AST). No module has a required dependency on FCS, REC, RPT, ALR or AST, which keeps the system useful from day one.
 
 ## 4. Why each dependency exists
 
@@ -121,9 +121,9 @@ Nature: **D** = data, **Svc** = a calculation or command, **Evt** = event. KRN a
 | EMP | MD | S | D | Shift scheduling respects working hours and closures | Shifts are planned without the store calendar |
 | INV | MD | H | D | A batch is of a product, from a supplier | No batch can be created |
 | INV | SAL | S | Evt | Deduct stock when sales are recorded, and recalculate when past sales are corrected, in the same transaction | Stock is managed manually |
-| RET | INV | H | D + Svc + Evt | A loss takes units out of a batch, a restock puts them back. Loss values follow a recalculation, and shortages follow a settled count | No loss can be recorded |
-| RET | MD | H | D | The supplier's returns policy | No supplier return decision |
-| RET | SAL | S | D + Evt | A customer refund (money) opens a return that waits for a goods decision. A refund that disappears after the decision opens a conflict for the owner | Customer returns are recorded without the refund link |
+| RET | INV | H | D + Svc + Evt | A loss takes units out of a batch, a restock puts them back. Loss values follow a recalculation, shortages follow a settled count, and theft or missing units follow a manual adjustment. INV also gives the original purchase cost of goods sent back to a supplier, and the earlier shortage that found units cancel | No loss can be recorded |
+| RET | MD | H | D | The supplier's returns policy (compensation %) | No supplier return decision |
+| RET | SAL | S | D + Svc + Evt | A customer refund (money) opens a return that waits for a goods decision. A refund that disappears after the decision opens a conflict for the owner, and SAL counts it again if the owner confirms it | Customer returns are recorded without the refund link |
 | FCS | SAL | H | D | Sales history is the basis of the forecast | "Not enough data" |
 | FCS | MD | H | D | Products, store calendar, holidays | No training |
 | FCS | INV | S | D | Availability history: stock-out vs low demand, and the log of automatic corrections | Availability is "unknown", stated, lower confidence |
@@ -137,22 +137,23 @@ Nature: **D** = data, **Svc** = a calculation or command, **Evt** = event. KRN a
 | TGT | FCS | S | Svc | Suggested target | Suggestion from the recent average, or manual entry |
 | FIN | SAL | S | D | Revenue, refunds, and which days are missing | Calculates the rest and names the missing revenue |
 | FIN | INV | S | D | Cost of goods sold, with its source (actual / estimated / unknown) | Names the products without a cost |
-| FIN | RET | S | D | Losses | Losses line shows "not available" |
+| FIN | RET | S | D | Losses, and the cost method difference of goods sent back to a supplier, each with its source (actual / estimated / unknown) | Losses line shows "not available" |
 | FIN | EMP | S | D | Labor cost per period and its recording method | Names the missing period, or uses the total entered as an expense |
-| REC | INV | H | D | Stock, expiry, cost | No recommendations |
+| REC | INV | H | D + Evt | Stock, expiry, cost, and the original purchase cost for the return scenario. Goods receipts lower the quantities on the way | No recommendations |
 | REC | MD | H | D | Product, supplier, policy | No recommendations |
 | REC | SAL | H | D | Sales velocity and effect | No recommendations |
 | REC | FCS | S | Svc | Expected demand in each scenario | Financial rules, uncertainty stated |
 | REC | PRM | S | D | Promotion history for impact analysis | No promotion analysis |
 | REC | RET | S | D | Loss history | Evaluation without past losses |
-| REC | PUR | S | Svc | Result of the purchase calculation (one direction only) | No purchase recommendations, the rest works |
+| REC | PUR | S | Svc | Result of the purchase calculation. REC gives the quantities on the way as an input (one direction only) | No purchase recommendations, the rest works |
+| REC | TGT | S | D | Effect of a promotion or price scenario on the sales target (intent.md §5.12) | Scenarios are shown without the effect on the target |
 | REC | FIN | S | Svc | Profit of each scenario and of the actual outcome, without a second formula | Scenarios show units and revenue, profit "not available" |
 | IMP | MD | H | Svc | Create an incomplete product, update prices | No import |
 | IMP | SAL | S | Svc | Deliver sales and refunds | This file type is not available |
 | IMP | INV | S | Svc | Deliver goods receipts | This file type is not available |
 | IMP | PRM | S | Svc | Deliver promotions | This file type is not available |
 | ALR | PLT | H | D + Evt | Recipients and permissions. A support access request is shown to the owner | No alerts |
-| ALR | INV / SAL / TGT / MD / RET / IMP | S | Evt | Source of alerts | No alerts from that source |
+| ALR | INV / SAL / TGT / MD / RET / REC / IMP / RPT | S | Evt | Source of alerts | No alerts from that source |
 | AST | PLT | H | D | The user's permissions | No assistant |
 | AST | all modules | S | Svc | Tools registered in the tool registry | "Not available" for that data |
 | RPT | SAL / EMP / INV / RET / FCS / PUR / TGT / FIN / REC | S | D | Figures from the owning module | Section "not available", or shown with its completeness |
@@ -162,8 +163,10 @@ Nature: **D** = data, **Svc** = a calculation or command, **Evt** = event. KRN a
 - **Direct calls** (public queries and commands) when the result is needed now.
 - **Events** for side effects: alerts, refreshing recommendations, retraining, loss values, clearing the finance cache. They run after the data is saved, and are never lost: KRN stores each event in the same transaction as the change (Transactional Outbox) and delivers it until it succeeds. See [13-reliable-events.md](13-reliable-events.md).
 - **One exception:** INV reacts to `SalesRecorded` and `SalesCorrected` **inside** the same transaction as the sales, for each import batch. If the stock deduction fails, the sales are rolled back too.
-- **Screens combine modules in the frontend.** For example, the sales screen asks SAL for sales, FIN for profit and INV for dead stock; the purchases screen asks PUR for the calculation and REC for the recommendation; the promotions screen asks PRM for the data and REC for the analysis. All of them use **batch queries** (a list of products in one call).
+- **Screens combine modules in the frontend.** For example, the sales screen asks SAL for sales, FIN for profit and INV for dead stock; the purchases screen asks PUR for the calculation, and REC for the recommendation and the quantities on the way; the promotions screen asks PRM for the data and REC for the analysis. All of them use **batch queries** (a list of products in one call).
 - **Cross-store dashboard (RPT):** RPT asks the owning modules for the figures of each store separately, with that store's context, and shows them side by side. It calculates no business figure, and only the owner sees it.
+- **Large reports (RPT):** a background job writes the file, `REPORT_EXPORT` keeps the request, and an event tells ALR to alert the user who asked. RPT asks PLT for the current permissions at every download: the owner can open every file of the store, an employee only files whose every section they may view.
+- **One place for two rules that several modules need:** the original purchase cost of returned goods, and the matching of found units with earlier shortages, are both in INV, because INV owns batches and costs. RET, FIN, REC and RPT only read the result, in the existing direction, so no dependency was added.
 - **Simulator (outside the 17 modules):** a separate tool in its own folder. It uses only the public interfaces, no module imports it, and it runs only on demo stores.
 - **Module Registry** (in the code): each module registers its name, its function codes for permissions (shared definitions have their own code, separate from the store's own data), and its tools for the assistant. `is_enabled` always returns true for now.
 
@@ -185,9 +188,9 @@ Only the owning module reads or writes its tables directly.
 | PUR | none: it calculates and stores nothing |
 | TGT | `SALES_TARGET` |
 | FIN | `EXPENSE_CATEGORY`, `EXPENSE`, `RECURRING_EXPENSE` |
-| REC | `RECOMMENDATION`, `RECOMMENDATION_SCENARIO`, `DECISION`, `OUTCOME` |
+| REC | `RECOMMENDATION`, `RECOMMENDATION_SCENARIO`, `DECISION`, `PURCHASE_FOLLOW_UP`, `OUTCOME` |
 | IMP | `SALES_SOURCE`, `IMPORT_JOB`, `IMPORT_BATCH` |
-| RPT | none: it reads from the owning modules |
+| RPT | `REPORT_EXPORT` (requests and files only: every figure is read from the owning modules) |
 | ALR | `ALERT`, `ALERT_SUBSCRIPTION`, `ALERT_RECIPIENT` |
 | AST | `CHAT_SESSION`, `CHAT_MESSAGE`, `PENDING_ACTION` |
 

@@ -1,6 +1,6 @@
 # ERD: Sales, Imports & Promotions
 
-> Version 3, matches the approved dependency study (version 5, 2026-12-17). Covers intent.md §6 (import batches, granularity, duplicates, POS API later), §5.5 (customer refunds) and §5.12 (promotions).
+> Version 5 (2026-12-23), matches the dependency study (version 6) and all team decisions up to that date. Covers intent.md §6 (import batches, granularity, duplicates, POS API later), §5.5 (customer refunds) and §5.12 (promotions).
 > Owning modules: **IMP** (`SALES_SOURCE`, `IMPORT_*`), **SAL** (`SALES_DAY`, `SALE_*`, `DAILY_SALES`, `REFUND`), **PRM** (`PROMOTION*`).
 
 ```mermaid
@@ -68,7 +68,9 @@ erDiagram
         decimal qty
         decimal unit_price_incl_vat
         decimal discount_amount
-        decimal vat_rate "historical rate"
+        decimal vat_rate "historical rate, 0 when exempt"
+        decimal vat_amount "from the POS, otherwise calculated"
+        string vat_source "pos / exemption / standard_rate"
         uuid promotion_id FK "nullable"
     }
     DAILY_SALES {
@@ -79,7 +81,9 @@ erDiagram
         string source_key "unique per store: product + day"
         decimal qty
         decimal revenue_incl_vat
-        decimal vat_rate
+        decimal vat_rate "historical rate, 0 when exempt"
+        decimal vat_amount "from the POS, otherwise calculated"
+        string vat_source "pos / exemption / standard_rate"
     }
     REFUND {
         uuid id PK
@@ -89,7 +93,9 @@ erDiagram
         date business_date
         decimal qty
         decimal amount_incl_vat "money returned to the customer"
-        decimal vat_rate "historical rate"
+        decimal vat_rate "historical rate, 0 when exempt"
+        decimal vat_amount "from the POS, otherwise calculated"
+        string vat_source "pos / exemption / standard_rate"
         string source_type "file_import / pos_api / manual"
         uuid source_ref "nullable, no foreign key"
         string source_key "unique per store, nullable for manual"
@@ -158,12 +164,21 @@ erDiagram
 - A missing day that is imported after later days uses the same recalculation.
 - Sales on a day or hour the store is closed raise an owner alert.
 
+**VAT of a sale (SAL)**
+- The VAT of every sale and refund is decided once, when it is recorded, in this order:
+  1. `pos`: the actual VAT rate or amount in the POS file, when the file has it;
+  2. `exemption`: no VAT, if the store or the product is exempt (`STORE.vat_exempt`, `STORE_PRODUCT.vat_exempt`);
+  3. `standard_rate`: the `VAT_RATE` of the sale date.
+- The result is saved on the row, so a later change of a rate or an exemption never changes past sales.
+- A refund uses the VAT of its original sale when that sale is known.
+- **With or without VAT:** the dashboard and the reports can show sales including or excluding VAT, with the VAT amount separately. It is a display choice: all three values come from the same row, and FIN always uses the value excluding VAT.
+
 **Customer refunds (money)**
 - SAL is the only source of refunded amounts. **Revenue = sales − refunds**, excluding VAT.
 - Negative lines in a POS file are saved as refunds, not as negative sales.
 - `SALES_DAY.amounts_basis` says whether the POS totals of that day are before or after refunds. If they are already after refunds, the day's refund rows (imported or manual) are kept for the returned goods, but are not subtracted from revenue again.
 - A refund can be **entered manually** when the POS file has none. If a later import contains a matching refund (same product, day and amount), the user is asked, and it is counted once.
-- **A replaced file no longer has a refund:** the row is kept with `removed_at`, and revenue is no longer reduced by it. A return that still waits for a decision is closed. A return that was already decided stays, and the owner gets a conflict to review ([05](05-returns-losses.md)).
+- **A replaced file no longer has a refund:** the row is kept with `removed_at`, and revenue is no longer reduced by it. A return that still waits for a decision is closed (`status = closed`), and opens again if a later file contains the refund. A return that was already decided stays, and the owner gets a conflict to review ([05](05-returns-losses.md)).
 - If the owner confirms that the refund really happened, the **same row** counts again as a manual refund, so no second refund and no second return are created. A later file that contains it again (same `source_key`) does the same.
 - What happened to the **goods** is in `CUSTOMER_RETURN` ([05](05-returns-losses.md)).
 

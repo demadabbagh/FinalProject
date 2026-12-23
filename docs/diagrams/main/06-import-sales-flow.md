@@ -1,6 +1,6 @@
 # Flow UC-03: Import sales file
 
-Actor: **Owner / permitted employee**, at the end of each business day. Related: FR-DAT-01, FR-DAT-02, FR-DAT-04, FR-DAT-05, FR-DAT-07 to FR-DAT-15, FR-INV-03, FR-INV-07, FR-INV-10 to FR-INV-16, FR-RET-03, FR-RET-06, FR-RET-09, NFR-REL-08.
+Actor: **Owner / permitted employee**, at the end of each business day. Related: FR-DAT-01, FR-DAT-02, FR-DAT-04, FR-DAT-05, FR-DAT-07 to FR-DAT-15, FR-INV-03, FR-INV-07, FR-INV-10 to FR-INV-16, FR-RET-03, FR-RET-06, FR-RET-09, FR-RET-13, FR-FIN-21, FR-FCS-13, NFR-REL-06, NFR-REL-08.
 
 ```mermaid
 %% render-size: 3600
@@ -23,8 +23,10 @@ flowchart TD
         R0 --> L{"For each row:<br/>product known in this store?"}
         L -- no --> M[Link the owner's definition<br/>or create an incomplete product]
         L -- yes --> N
-        M --> N["Record sale or refund<br/>historical VAT rate, promotion link,<br/>unique source key"]
-        N --> S{Sale after the<br/>inventory start?}
+        M --> N["Record sale or refund<br/>VAT: from the file, else exemption,<br/>else the rate of the sale date<br/>promotion link, unique source key"]
+        N --> RF{Sale or refund?}
+        RF -- "refund: goods wait for<br/>a decision (UC-07)" --> Z
+        RF -- sale --> S{Sale after the<br/>inventory start?}
         S -- "no, or no opening count yet" --> Z[No stock deduction]
         S -- yes --> PD{"Replaced day, later days<br/>or a count already recorded?"}
         PD -- yes --> RC["Recalculate the affected products<br/>from this day until now<br/>(same FEFO / FIFO, count matching<br/>and automatic correction)"]
@@ -43,7 +45,7 @@ flowchart TD
     OK -- yes --> MORE{More batches?}
     MORE -- yes --> NB
     MORE -- no --> W["Import summary<br/>+ audit log"]
-    W --> AL([Sales & stock updated<br/>alerts and other updates<br/>delivered after saving])
+    W --> AL([Sales & stock updated<br/>alerts, forecast refresh and<br/>other updates run after saving])
 
     OK -- "no: rolled back" --> ERR{Temporary error?}
     ERR -- "yes, fewer than 3 retries" --> WAIT[Wait longer each time] --> R0
@@ -66,5 +68,7 @@ flowchart TD
 - **Sales before the opening count** (a new store's history) are saved for analysis, forecasting and finance. They never change stock, and no past stock, receipt date or expiry date is invented for them.
 - **Daily totals on the day of the opening count:** the count is recorded as before opening (that day's sales are deducted) or after closing (they are not). An exact time during the day is only for stores whose files have sale times.
 - **Alerts after saving:** unknown product, sale on a closed day or hour, units added by an automatic correction (product and quantity), a decided return whose refund is no longer in the replaced file, import stopped. The message to the owner has no technical or sensitive details.
-- **Refunds in the file** are saved in Sales, and open a pending customer return (UC-07).
+- **Refunds in the file** are saved in Sales, and open a pending customer return (UC-07). They never change stock by themselves: the stock changes only when someone decides what happens to the goods.
+- **VAT:** the actual VAT data in the file is used when it exists. Otherwise the store or product exemption, and then the standard rate of the sale date ([database/04](../database/04-sales-import-promotions.md)).
+- **Forecasts** of the store are refreshed once after the import, with the same trained model ([07](07-forecast-training-sequence.md)).
 - **POS API later:** only the first steps change (an adapter receives the data instead of a file). Everything inside the transaction stays the same.

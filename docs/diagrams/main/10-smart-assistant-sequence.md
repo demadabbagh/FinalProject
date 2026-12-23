@@ -1,13 +1,13 @@
 # Sequence: Smart assistant question & confirmed action
 
-Related: UC-11, FR-AST-01 to FR-AST-05, NFR-PRF-04. Actor: the owner or a permitted employee; the assistant can never read or do more than that user.
+Related: UC-11, FR-AST-01 to FR-AST-05, NFR-PRF-04, NFR-PRF-06. Actor: the owner or a permitted employee; the assistant can never read or do more than that user.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor U as Owner / permitted employee
     participant FE as React SPA
-    participant API as Django API
+    participant API as Assistant API<br/>(Django, own process)
     participant AI as AI Service Layer (separate resources)
     participant LLM as Ollama (local LLM)
     participant DB as PostgreSQL (RLS)
@@ -53,6 +53,10 @@ sequenceDiagram
     end
 ```
 
-> **Incomplete figures:** the assistant uses the result name it receives from Finance (for example «الربح حسب البيانات المتوفرة»), and names the missing data. It never calls an incomplete or estimated result "net profit".
+> **Incomplete figures:** the assistant uses the result name it receives from Finance (for example «الربح حسب البيانات المتوفرة»), and names the missing data. It never calls an incomplete or estimated result "net profit". For goods sent back to a supplier it gives the original purchase cost, the compensation and the net loss separately, and says which are actual, estimated or unknown.
 
-> If the AI layer is overloaded, only the assistant slows down. The rest of the API is unaffected (separate resources).
+> **Why the assistant has its own API process:** while a question is being answered, the request waits for the AI layer, sometimes for many seconds. If this happened in the main API, a few questions at the same time could keep all its workers busy, and every other screen would slow down. The Assistant API is the same Django code with the same checks (session, store, permissions, RLS), running as a separate container for `/assistant` requests only.
+
+> **No deadlock:** the AI layer asks the Assistant API for data while the question is still open. So the number of questions answered at the same time is limited, and is always lower than the number of workers. Extra questions wait for a short time, and then the user is asked to try again.
+
+> If the AI layer is overloaded, only the assistant slows down. The main API and the background workers are unaffected.

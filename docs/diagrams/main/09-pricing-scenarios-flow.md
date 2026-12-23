@@ -1,6 +1,6 @@
 # Flow UC-09: Compare pricing / promotion scenarios
 
-Actor: **Store Owner**. Promotion scenarios are shown inside the **promotions screen**. Related: FR-REC-03 to FR-REC-12, FR-PRM-03, FR-PRM-06.
+Actor: **Store Owner**. Promotion scenarios are shown inside the **promotions screen**. Related: FR-REC-03 to FR-REC-12, FR-PRM-03, FR-PRM-06, FR-RET-15 to FR-RET-17, FR-RET-19.
 
 ```mermaid
 flowchart TD
@@ -14,7 +14,7 @@ flowchart TD
     B --> S3[Return remaining stock to supplier<br/>only if the supplier policy allows]
     S1 --> C
     S2 --> C
-    S3 --> C[For each scenario compute:<br/>expected units sold and returned, revenue<br/>using cost, demand, stock,<br/>expiry dates, return credit]
+    S3 --> C[For each scenario compute:<br/>expected units sold and returned, revenue,<br/>effect on the sales target<br/>using cost, demand, stock,<br/>expiry dates, expected<br/>compensation from the supplier]
     C --> FP[Ask Finance for the profit or loss<br/>of each scenario<br/>estimated or unknown cost is stated]
     FP --> G[Highlight financial differences<br/>mark recommended scenario]
     G --> H{Owner decision}
@@ -30,5 +30,6 @@ flowchart TD
 
 ## Notes
 
-- **Who does what:** PRM owns the promotion data, REC builds and compares the scenarios, and FIN calculates their profit, so there is one profit formula in the system. FIN and PRM do not depend on REC.
+- **Who does what:** PRM owns the promotion data, REC builds and compares the scenarios, and FIN calculates their profit, so there is one profit formula in the system. The effect on the sales target comes from TGT. FIN, TGT and PRM do not depend on REC.
+- **Returning stock to the supplier:** the expected compensation is the policy % of the **original purchase cost** of the batches in stock, given by INV ([database/03](../database/03-inventory.md)). The current purchase price is not used. It is an estimate until the supplier really pays, and the scenario says so. If the original cost is unknown, so is the compensation. The scenario is offered only when the policy between this store and the supplier allows returns: knowing where the goods came from is not enough.
 - If a product has no known cost, the scenario shows expected units and revenue, and says that profit is not available.

@@ -1,6 +1,6 @@
 # ERD: Employees, Attendance, Shifts & Labor Cost
 
-> Version 3, matches the approved dependency study (version 5, 2026-12-17). Covers intent.md §5.9. This is **not a payroll system**: it records what employees cost the store, and calculates no pay.
+> Version 5 (2026-12-23), matches the dependency study (version 6) and all team decisions up to that date. Covers intent.md §5.9. This is **not a payroll system**: it records what employees cost the store, and calculates no pay.
 > Owning module: **EMP**.
 
 ```mermaid
