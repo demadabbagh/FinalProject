@@ -1,6 +1,6 @@
 # ERD: Inventory
 
-> Version 3, matches the approved dependency study (version 5, 2026-12-17). Covers intent.md §5.3 (opening count, batches, FEFO/FIFO, goods receipt, stock count, adjustments, negative stock, transfers), the cost method from §5.7 and historical costs from §6.
+> Version 5 (2026-12-23), matches the dependency study (version 6) and all team decisions up to that date. Covers intent.md §5.3 (opening count, batches, FEFO/FIFO, goods receipt, stock count, adjustments, negative stock, transfers), the cost method from §5.7 and historical costs from §6.
 > Owning module: **INV**.
 
 ```mermaid
@@ -16,7 +16,7 @@ erDiagram
     GOODS_RECEIPT {
         uuid id PK
         uuid store_id FK
-        uuid supplier_id FK
+        uuid supplier_id FK "required, manual or imported"
         datetime received_at
         string source_type "manual_barcode / file_import"
         uuid source_ref "nullable: import batch, no foreign key"
@@ -27,12 +27,15 @@ erDiagram
         uuid id PK
         uuid store_id FK
         uuid product_id FK
-        uuid goods_receipt_id FK "nullable: opening count, transfer or count correction"
-        string origin "receipt / opening_count / transfer / count_correction"
+        uuid goods_receipt_id FK "nullable: every origin except receipt"
+        string origin "receipt / opening_count / transfer / count_correction / adjustment / customer_return"
         decimal qty_received "decimal: weighted items"
         decimal qty_remaining
-        decimal unit_cost_excl_vat "nullable: unknown cost"
+        decimal unit_cost_excl_vat "cost at which it entered the stock, nullable"
         string cost_source "actual / estimated / unknown"
+        decimal purchase_cost_excl_vat "original price paid to the supplier, never an average, nullable"
+        uuid supplier_id FK "original supplier (SUPPLIER): opening count, transfer. A receipt has its own"
+        date original_received_on "nullable: original receipt date, kept in a transfer. A receipt has its own"
         decimal vat_rate "historical rate"
         date expiry_date "nullable: products without expiry, or not known yet"
     }
@@ -62,11 +65,12 @@ erDiagram
         uuid batch_id FK "nullable: automatic correction units have no batch"
         string type "opening / receipt / sale / adjustment / auto_negative_fix / transfer_in / transfer_out / supplier_return / waste / customer_return / batch_change"
         decimal qty "+ in / - out"
-        decimal unit_cost_excl_vat "moving average at that moment, nullable"
+        decimal unit_cost_excl_vat "moving average at that moment. Found units: cost of the shortage. Nullable"
         string cost_source "actual / estimated / unknown"
         string ref_table "no foreign key"
         uuid ref_id
         string source_key "sale line + batch, unique per store among rows in force"
+        uuid recovers_movement_id FK "nullable: found units, the shortage they cancel"
         uuid user_id FK "nullable for automatic"
         datetime at
         datetime superseded_at "nullable: replaced by a recalculation, kept as history"
@@ -92,6 +96,7 @@ erDiagram
         string matched_source "sale_times / day_total / corrected_by_user"
         decimal unexplained_difference "shortage or surplus left after the sales"
         uuid batch_id FK "nullable: batch of the extra units, if the user knows it"
+        uuid supplier_id FK "opening count only, optional"
         string status "waiting_sales / settled"
         date expiry_date "opening count: one line per expiry date"
         decimal unit_cost_excl_vat "opening count: nullable if unknown"
@@ -103,11 +108,14 @@ erDiagram
         uuid product_id FK
         decimal previous_qty
         decimal new_qty
-        string reason
+        string reason "theft / missing / found / entry_error, empty for automatic"
+        string note "nullable: free text"
         bool is_automatic "true for an automatic correction"
         uuid cost_confirmed_by FK "nullable: until then the cost is estimated"
         datetime superseded_at "nullable: automatic rows replaced by a recalculation"
         uuid stock_count_line_id FK "nullable"
+        uuid shortage_count_line_id FK "nullable: entry error, the count shortage a user linked it to"
+        uuid shortage_adjustment_id FK "nullable: entry error, the theft or missing record a user linked it to"
         uuid user_id FK "nullable for automatic"
         datetime at
     }
@@ -137,14 +145,17 @@ erDiagram
     STOCK_COUNT ||--|{ STOCK_COUNT_LINE : "contains"
     BATCH |o--o{ STOCK_COUNT_LINE : "extra units belong to"
     STOCK_COUNT_LINE |o--o| STOCK_ADJUSTMENT : "applied as"
+    STOCK_COUNT_LINE |o--o{ STOCK_ADJUSTMENT : "shortage linked by a user"
+    STOCK_ADJUSTMENT |o--o{ STOCK_ADJUSTMENT : "shortage linked by a user"
     STOCK_TRANSFER |o--|{ STOCK_MOVEMENT : "creates out + in"
+    STOCK_MOVEMENT |o--o{ STOCK_MOVEMENT : "cancelled by found units"
 ```
 
 ## Rules captured
 
 **Opening stock count (mandatory)**
 - Inventory management in a store starts only when the opening count is confirmed. This creates `INVENTORY_START` and the first `BATCH` rows (`origin = opening_count`).
-- Each line records the product, the counted quantity, the purchase cost if it is known, and the expiry date if the product has one. A product with two expiry dates has two lines.
+- Each line records the product, the counted quantity, the purchase cost if it is known, and the expiry date if the product has one. A product with two expiry dates has two lines. The supplier is optional: it only helps to find the purchase cost when goods are returned to that supplier (below).
 - Receipt dates of opening batches are not invented. Without expiry dates, opening batches leave first (FIFO).
 - **Sales from before `started_at` are never deducted**, because the counted stock already reflects them. They are still saved as sales.
 - **Time of the count** (`timing`):
@@ -158,7 +169,9 @@ erDiagram
 - **No double deduction:** a sale movement carries a `source_key` derived from the sale line and the batch, unique per store among the rows in force (a partial unique index). Running the same import batch twice cannot deduct stock twice.
 - A stock transfer is recorded directly (no approval), and updates both stores immediately:
   - the source store takes the units out by FEFO / FIFO;
-  - the target store gets new `BATCH` rows with the **same expiry dates**, valued at the **source store's moving average cost**, and its own average cost is recalculated.
+  - the target store gets new `BATCH` rows with the **same expiry dates**, valued at the **source store's moving average cost**, and its own average cost is recalculated;
+  - the **origin of the goods** is always copied to the new rows: original supplier, original purchase cost (`purchase_cost_excl_vat`), original receipt date and expiry date. It never changes the value of the stock. The target store reads its own row only, never the source store's data.
+- **Origin is not returnability.** The origin is kept also when the target store does not work with that supplier, so `BATCH.supplier_id` points to the owner's `SUPPLIER` and not to `STORE_SUPPLIER`. If the goods can be returned is a separate question, answered by the returns policy of the store that holds them ([05](05-returns-losses.md)). A second transfer copies the same origin again, and what was unknown stays unknown.
 - `STOCK_TRANSFER` is the only table that touches two stores. Its RLS policy must let both `from_store_id` and `to_store_id` see the row, and both stores must belong to the same owner.
 
 **Automatic correction (sales above the recorded stock)**
@@ -196,34 +209,79 @@ erDiagram
 - A match corrected by a user is taken out of the day's sales first (it can never be more than them), and the rest is shared between the other counts.
 - Each count keeps its own line, difference and shortage. All of them wait until that day's sales are imported.
 
+**Manual adjustments outside a count: the reason decides the financial effect**
+- The user picks the reason from a list. Damaged or expired goods are not an adjustment: they are recorded as waste ([05](05-returns-losses.md)).
+
+| Adjustment | Reason | Effect on profit |
+|---|---|---|
+| Units taken out | `theft` / `missing` | A loss at the moving average cost, recorded by RET |
+| Units taken out | `entry_error` | None. It corrects the recorded quantity, and stays in the log |
+| Units added | `found` | Cancels earlier recorded shortages of the same product (count, theft or missing), oldest first, up to their quantity. Anything beyond that is information only |
+| Units added | `entry_error` | None. It corrects the recorded quantity, and earlier losses stay. **Only** if a permitted user confirms that it belongs to an earlier shortage and links it to that record, it cancels this shortage |
+
+- **The link of an entry error** is chosen when the adjustment is saved. The user picks the original shortage: a count line (`shortage_count_line_id`) or a theft or missing record (`shortage_adjustment_id`).
+  - It cancels at most the units of that shortage that were not recovered yet, checked under the product lock. The rest only corrects the stock. So nothing is recovered twice, and never more than is still missing.
+  - The original shortage is never edited. The link, the user and the time are in the audit log.
+- INV publishes `StockAdjusted`, and RET records the loss or the recovery. INV does not know RET.
+- A count line that is applied as an adjustment (`stock_count_line_id`) follows the count rules, not this table, so its shortage is recorded once.
+- The units follow the same batch and cost rules as a count difference (below). Added units without a known batch get a `BATCH` row with `origin = adjustment`.
+
 **Batches of a count difference (automatic)**
 - The system settles every difference by itself. The user never has to step in, and all services keep working with the counted quantity.
 - **Fewer units than recorded:** they are taken out by FEFO / FIFO, like a sale. So the batches are the same whether these units turn out to be sales or a shortage.
 - **More units than recorded:**
   - if the matching batch is known (the user named it in the count, `batch_id`), they are added to it;
   - otherwise they are a **separate correction quantity**: their own `BATCH` row with `origin = count_correction`, without a goods receipt, and with an empty expiry date until someone enters it. The system never guesses the batch or the date.
-- Extra units are not a purchase: they create no receipt, expense or debt to a supplier. They enter at the current average cost, so the average does not change. If there is no average, the current purchase price is used as an estimate; if there is none, the cost is unknown.
+- Extra units are not a purchase: they create no receipt, expense or debt to a supplier, and have no `purchase_cost_excl_vat`.
+- **Units that were recorded as missing before** (extra units of a count, or of a manual adjustment with the reason `found`):
+  - INV matches them with the earlier shortage movements of the product that were not cancelled yet, oldest first, while the product is locked. An `entry_error` is matched only with the shortage that a user linked, and without a link it is matched with nothing. `recovers_movement_id` links each found quantity to its shortage. The total can never be more than the shortage, so **no unit is recovered twice**, also when two users work at the same time.
+  - They return to stock at the **cost of that shortage**, not at today's average, and the average is recalculated. RET cancels the loss with the same value ([05](05-returns-losses.md)), so their cost is not counted twice when they are sold.
+- **Extra units beyond that**, and an entry error without a link, enter at the current average cost, so the average does not change. If there is no average, the current purchase price is used as an estimate; if there is none, the cost is unknown.
 - In a product with expiry, units without a date leave after the batches that have one, and the stock screen shows that their date is missing.
 - **Later changes:** a permitted user can move units between batches (`batch_change`, one movement out and one in, so the total stays the same) and enter or correct expiry dates. It applies from that moment on, is audit-logged, and a recalculation keeps it.
 - If the difference itself changes after a recalculation, for example when late sales explain part of it, the correction quantity follows it.
 
+**Batch of a restocked customer return**
+- The POS does not say which batch a returned item came from. If the employee knows the batch (`CUSTOMER_RETURN.batch_id`), the units go back to it.
+- Otherwise they get their own `BATCH` row with `origin = customer_return`, without a goods receipt and with an empty expiry date. The date can be entered later, like any correction quantity.
+
+**Original purchase cost of goods sent back to a supplier**
+- INV answers this for RET, which records the return, and for the return scenario of REC. So the rule is in one place. The current purchase price and the last order's price are **never** used here.
+
+| Step | When | Result |
+|---|---|---|
+| 1 | The user knows the batch | Its `purchase_cost_excl_vat`: **actual** |
+| 2 | The batch is not known | INV lists the possible batches: same product, supplier and expiry date, received before the return. The user can choose one, and step 1 applies |
+| 3 | The user cannot tell, and every possible batch has a recorded cost and quantity | Average of their purchase costs, weighted by `qty_received`: **estimated**. Example: 100 units at ₪5 and 50 at ₪8 give ₪6 |
+| 4 | No possible batch, or one of them has no recorded cost or quantity | **Unknown**. The missing batch or value is named |
+
+- **A batch that is finished in the records is still a possible batch**, because FEFO / FIFO is only an assumption about which units were sold. This is also why the average uses the quantity received, a recorded fact, and not the quantity left.
+- **No expiry date** (not known, or the product has none): the possible batches are those of the same product and supplier that had stock at the time of the return, or at the time of the sale for a customer return whose sale day is known. The result says that the date was not used.
+- **Opening count:** a batch is found by the search only if its supplier was recorded. The user can always choose it.
+- **Goods from another store** are found by the search like any batch, because the original supplier, cost, receipt date and expiry date came with them. "Received before the return" then uses the original receipt date.
+- Batches with `origin` = `count_correction`, `adjustment` or `customer_return` were never bought as such. They are not possible batches, and goods taken from them count as "batch not known".
+- **Which units leave the stock** (a return from stock): the units of the chosen batch. If the batch is not known, or the records show fewer units left in it, the rest is taken from the possible batches, and then by FEFO / FIFO. This keeps the quantities right, but it proves nothing about the cost, so the steps above still decide the cost.
+- If the user chooses the batch later, or a cost, supplier or expiry date is entered or corrected, the result is calculated again. A cost that a user entered for the return itself is never replaced.
+- The stock still leaves at the **moving average cost**, like every movement. The original purchase cost is information next to it, and FIN explains the gap ([06](06-finance-vat.md)).
+
 **Changes to a past day (recalculation)**
-- **When:** sales of a past day are replaced or corrected, a missing day is imported late, or another stock record is entered or edited with a past date. Flow: [main/12](../main/12-past-sales-correction.md).
-- **What:** only the products whose quantities changed, from the first changed day until now. Other products and earlier days are not touched. Changes before the inventory start never change stock.
+- **When:** sales of a past day are replaced or corrected, a missing day is imported late, or another stock record is entered or edited with a past date. This includes **correcting the purchase cost of a past receipt**: the quantities stay, but the average cost and the COGS after it change. Flow: [main/12](../main/12-past-sales-correction.md).
+- **What:** only the products whose quantity or purchase cost changed, from the first changed day until now. Other products and earlier days are not touched. Changes before the inventory start never change stock.
 - INV replays the movements of these products in time order:
 
 | Recorded facts: never change | Calculated: replaced |
 |---|---|
-| Receipts and their real cost, opening count | Which batches each sale came from (FEFO / FIFO) |
+| Receipts and their real cost (as last corrected by a user), opening count | Which batches each sale came from (FEFO / FIFO) |
 | Counted quantities, a match corrected by a user, and the difference (+/-) of each manual adjustment outside a count | Count differences and the movements they create |
-| Quantity and batch of transfers, waste, supplier returns and restocked customer returns, and units moved between batches by a user | Average cost, COGS, and the cost of these movements |
+| Quantity of transfers, waste, supplier returns and restocked customer returns, their batch if a user chose it, and units moved between batches by a user | Average cost, COGS, and the cost of these movements |
+| Original purchase cost of a batch (as last corrected by a user), and the shortage a user linked an entry error to | Which earlier shortage the found units cancel, and their cost |
 | A cost confirmed by the owner | Automatic corrections |
 
 - Units that a recorded fact took from a batch on a later date are kept for it: a recalculated sale cannot use them.
 - Within a day, daily totals are deducted after that day's receipts, as in a normal end-of-day import.
 - The old calculated rows are not deleted. They get `superseded_at`, and every calculation reads only the rows in force. New rows carry the same `recalculation_id` as the audit log entry, which keeps the totals before and after.
 - It runs in the **same transaction** as the changed sales, in the store's import order, so nobody sees half a result. Afterwards a `StockRecalculated` event updates the other modules.
-- **Transfers:** if the cost of transferred units changed, the same recalculation then runs for that product in the target store, from the transfer date (same owner, with the target store's context).
+- **Transfers:** if the transferred units changed (their average cost, or the origin data that was copied), the same recalculation then runs for that product in the target store, from the transfer date (same owner, with the target store's context).
 
 **Several operations at the same time**
 - Every operation that changes stock (import batch, receipt, count, adjustment, waste, return, transfer, recalculation) first **locks the products it changes**: `SELECT ... FOR UPDATE` on their `PRODUCT_COST` rows. The row is created when a product is first counted or moved.

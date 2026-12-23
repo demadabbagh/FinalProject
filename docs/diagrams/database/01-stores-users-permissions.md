@@ -1,6 +1,6 @@
 # ERD: Platform, Users & Permissions
 
-> Version 3, matches the approved dependency study (version 5, 2026-12-17). Covers intent.md §3 (multi-tenancy, roles, permissions, support access).
+> Version 5 (2026-12-23), matches the dependency study (version 6) and all team decisions up to that date. Covers intent.md §3 (multi-tenancy, roles, permissions, support access).
 > Owning module: **PLT**.
 
 ```mermaid
@@ -25,6 +25,7 @@ erDiagram
         string name
         string status "active / frozen / deletion_requested"
         datetime frozen_at
+        bool vat_exempt "whole store sells without VAT, default false"
         bool is_demo "set at creation: generated data only"
         datetime created_at
     }
@@ -89,5 +90,7 @@ erDiagram
 - **All services are always on.** There is no `SERVICE` or `STORE_SERVICE` table. The list of modules and their function codes is the **Module Registry in the code**.
 - 2FA is **optional**: each user chooses to enable it.
 - **Closing a store** sets `status = frozen`; data is kept. Permanent deletion happens only when the owner requests it.
-- **In a frozen store** (also after deletion was requested) the owner can only **view and export**. Nothing can be added or changed, employees have no access, and scheduled jobs (training, recurring expenses, periodic checks) skip the store. Updates that were already stored before the freeze are finished first. The check is in [main/05](../main/05-security-overview.md).
+- **In a frozen store** (also after deletion was requested) the owner can only **view and export**. Nothing can be added or changed, employees have no access, and scheduled jobs (training, recurring expenses, periodic checks) skip the store. The owner can still ask to reactivate or permanently delete the store, and can answer or revoke a support access request. Updates that were already stored before the freeze are finished first, and expired report files are still deleted. The check is in [main/05](../main/05-security-overview.md).
+- **VAT exemption of the whole store** is `STORE.vat_exempt`. Exemption of one product is in [02](02-products-suppliers.md), and the order of the rules is in [04](04-sales-import-promotions.md).
+- **Rows without a store:** `USER` and `STORE` have no `store_id`. A user reads only their own `USER` row, the stores they own or belong to, and their own memberships (`app.current_user_id`). This is what the "my stores" list uses, before a store is chosen.
 - **Demo stores** (`is_demo`) are created only by the simulator and hold generated data only. The flag is set when the store is created and never changes, so the simulator can never run on a real store.

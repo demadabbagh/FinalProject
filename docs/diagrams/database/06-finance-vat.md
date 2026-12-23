@@ -1,6 +1,6 @@
 # ERD: Finance & VAT
 
-> Version 3, matches the approved dependency study (version 5, 2026-12-17). Covers intent.md §5.7.
+> Version 5 (2026-12-23), matches the dependency study (version 6) and all team decisions up to that date. Covers intent.md §5.7.
 > Owning modules: **FIN**, except `VAT_RATE`, which is in the shared kernel (**KRN**).
 
 ```mermaid
@@ -60,7 +60,8 @@ erDiagram
 | **Cost of goods sold** | INV: sale movements × the moving average cost at the time of the sale, minus the cost of goods returned by customers. For sales before the inventory start: `HISTORICAL_COST` |
 | **Operating expenses** | FIN: manual and recurring expenses |
 | **Labor cost** | One method per period: EMP (sum of the cost per employee) **or** FIN (the total entered as an expense) |
-| **Losses** | RET: `LOSS_RECORD.net_loss` (moving average cost, minus supplier credit) |
+| **Losses** | RET: `LOSS_RECORD.net_loss`. Moving average cost, and for goods sent back to a supplier: original purchase cost − compensation. Includes theft and missing units from manual adjustments, minus shortages that were found again |
+| **Cost method difference** | RET, only for goods sent back to a supplier: stock cost (moving average) − original purchase cost. Can be positive or negative |
 
 Only FIN calculates profit. The other modules give it their figures, and never calculate a profit themselves.
 
@@ -68,6 +69,15 @@ Only FIN calculates profit. The other modules give it their figures, and never c
 
 - Currency is **ILS only**. Money is stored as **decimal**, never float.
 - Every VAT-relevant amount keeps the **incl. VAT**, **excl. VAT** and **VAT amount** values, plus the **historical rate** used.
+- **VAT of sales** comes from SAL, already decided per row: POS data first, then exemptions, then the standard rate ([04](04-sales-import-promotions.md)). FIN never guesses a rate.
+- **Showing sales with or without VAT** is a display choice in the dashboard and the reports, with the VAT amount separately. Profit is always calculated from the values excluding VAT, so the choice never changes it.
+- **Every unit that leaves the stock has one place in the result:** a sale in COGS; waste, supplier returns, shortages, theft and missing units in losses; a transfer moves its cost to the other store; an entry error has no effect. A test checks this for every movement type.
+- **Goods sent back to a supplier** ([05](05-returns-losses.md)):
+  - The goods leave the stock at the moving average cost, but the net loss uses the original purchase cost. The cost method difference closes the gap: **net loss + difference = stock cost − compensation**. So the total cost of all goods stays equal to what was paid for them, minus what suppliers gave back.
+  - Example: average ₪6, original cost ₪5, compensation ₪4. Net loss 1 + difference 1 = 2, and 6 − 4 = 2.
+  - **Unknown original cost:** the two lines cannot be separated. The profit uses stock cost − compensation as one amount, shown as "supplier returns, original cost not known", and the net loss stays unknown.
+  - **What names the result:** if the stock cost, the original purchase cost or the compensation is **estimated**, the result is «الربح التقديري». If one of them is **unknown**, the result is based on available data, and the return and the missing value are named. The rule is the same for all of them, also when the actual compensation is recorded and the original cost changes only the split between the two lines.
+  - When the actual compensation is recorded, the profit of the day of the return is updated.
 - Recurring expenses (for example, rent) are generated automatically by a scheduled background job. Each one takes the VAT settings of its recurring expense, and the VAT rate of its own date.
 - **Labor cost is never counted twice:**
   - a labor expense must point to a `LABOR_COST_PERIOD` ([07](07-employees-labor-cost.md)), whose `method` is either `per_employee` or `total`;
@@ -98,7 +108,7 @@ Every financial result carries: the value, its name, the missing items, the esti
   - SAL: business days with no imported sales;
   - INV: sold products with no known cost, and counts still waiting for that day's sales;
   - EMP: periods with active employees and no labor cost;
-  - RET: customer returns still waiting for a decision, and returns whose refund disappeared from the sales data and were not reviewed ([05](05-returns-losses.md)).
+  - RET: customer returns still waiting for a decision, returns whose refund disappeared from the sales data and were not reviewed, and goods sent back to a supplier whose original purchase cost or compensation is unknown ([05](05-returns-losses.md)).
 - **A product with no cost at all:** its revenue and cost are left out of the profit, and its sales stay in total revenue. The owner sees the product names and the reason, can enter the cost, and the result is recalculated.
 - **Units added by an automatic stock correction** have no recorded receipt. Their cost is estimated, so the result is named «الربح التقديري» and lists the product and quantity until the owner confirms the cost. They count once, as cost of goods sold, and never as a purchase expense.
 - **Unrecorded expenses and losses cannot be detected.** The result says it is based on recorded data, and the system never guesses.

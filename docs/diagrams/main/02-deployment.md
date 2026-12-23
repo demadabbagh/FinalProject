@@ -13,10 +13,12 @@ flowchart TB
         subgraph DC["Docker Compose"]
             FE["Frontend<br/>React SPA (Vite build)"]
             API["API<br/>Django + DRF"]
+            AAPI["Assistant API<br/>same Django image,<br/>own container"]
+            SIM["Simulator<br/>separate tool,<br/>demo stores only"]
             BEAT["Scheduler<br/>Celery Beat"]
             RD[("Redis<br/>queue + cache")]
-            WK["Worker<br/>Celery: imports, reports,<br/>recurring expenses, alerts,<br/>periodic checks, event delivery,<br/>recommendations"]
-            ML["ML worker<br/>Celery: forecast training<br/>& inference"]
+            WK["Worker<br/>Celery: imports, reports,<br/>recurring expenses, alerts,<br/>periodic checks, event delivery,<br/>recommendations, file clean-up"]
+            ML["ML worker<br/>Celery: forecast training<br/>& refresh"]
             subgraph AIRES["Separate resources"]
                 AIS["AI Service Layer"]
                 OL["Ollama<br/>local LLM (vLLM later)"]
@@ -26,7 +28,7 @@ flowchart TB
 
     subgraph SB["Supabase (managed cloud)"]
         PG[("PostgreSQL<br/>RLS · limited DB role")]
-        STG[("Storage<br/>import files · exported reports")]
+        STG[("Storage<br/>one folder per store:<br/>import files · exported reports<br/>trained models")]
     end
 
     MAIL["Email provider<br/>(invitations, password recovery)<br/>provider not decided yet"]
@@ -37,25 +39,32 @@ flowchart TB
 
     BR -->|HTTPS| FE
     BR -->|"HTTPS · REST / JSON"| API
+    BR -->|"HTTPS · assistant requests"| AAPI
     API --> RD
+    AAPI --> RD
     BEAT --> RD
     RD --> WK
     RD --> ML
-    API --> AIS
+    AAPI --> AIS
     AIS --> OL
-    AIS -->|"data only through the API<br/>(store-scoped, permission-checked)"| API
+    AIS -->|"data only through<br/>the Assistant API<br/>(store-scoped,<br/>permission-checked)"| AAPI
+    API -->|"demo screen"| SIM
+    SIM -->|"public interfaces"| API
     API --> PG
+    AAPI --> PG
     WK --> PG
     ML --> PG
     API --> STG
     WK --> STG
+    ML -->|"trained models"| STG
     API --> MAIL
 ```
 
 ## Notes
 
-- **One application:** the API, the worker and the ML worker are built from the same Django project (Modular Monolith) and deployed together.
+- **One application:** the API, the Assistant API, the worker and the ML worker are built from the same Django project (Modular Monolith) and deployed together.
 - **One Compose setup** runs locally now. The same setup moves to the cloud later. The cloud provider is an open question (intent.md §10).
-- **The AI Service Layer and Ollama get their own resources**, so load on the assistant never slows down the API or the workers.
+- **The Assistant API has its own container, and the AI Service Layer and Ollama get their own resources**, so load on the assistant never slows down the API or the workers. The Assistant API answers fewer questions at the same time than it has workers, so a data request of the AI layer always finds a free one.
+- **The simulator** is a separate tool in its own backend folder, not one of the 17 modules. It is started from the Super Admin's demo screen, and works only on demo stores.
 - **Supabase** hosts the database and file storage only. Supabase Auth and Realtime are not used.
 - **Backups:** regular backups with tested restore are required (intent.md §7.1). How they are done depends on the hosting decision.
