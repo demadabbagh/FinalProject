@@ -67,4 +67,5 @@ flowchart TB
 - **The Assistant API has its own container, and the AI Service Layer and Ollama get their own resources**, so load on the assistant never slows down the API or the workers. The Assistant API answers fewer questions at the same time than it has workers, so a data request of the AI layer always finds a free one.
 - **The simulator** is a separate tool in its own backend folder, not one of the 17 modules. It is started from the Super Admin's demo screen, and works only on demo stores.
 - **Supabase** hosts the database and file storage only. Supabase Auth and Realtime are not used.
+- **Development:** each developer runs their own PostgreSQL in Docker Compose, with the same roles and RLS policies. Supabase is the shared environment for joint tests and demos, and the final system. The diagram shows the shared and final setup.
 - **Backups:** regular backups with tested restore are required (intent.md §7.1). How they are done depends on the hosting decision.

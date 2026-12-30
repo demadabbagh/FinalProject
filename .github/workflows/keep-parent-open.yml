@@ -1,0 +1,30 @@
+# A parent issue may close only after all its sub-issues are closed.
+# If it is closed too early (by hand or by a merged PR), it is opened again.
+name: Keep parent issue open
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open the parent again if a sub-issue is still open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          open=$(gh api --paginate "repos/$REPO/issues/$ISSUE/sub_issues?per_page=100" \
+            --jq '.[] | select(.state == "open") | "- #\(.number)"')
+          if [ -z "$open" ]; then
+            echo "No open sub-issues, #$ISSUE stays closed."
+            exit 0
+          fi
+          gh issue reopen "$ISSUE" -R "$REPO" --comment "Opened again: these sub-issues are not finished yet.
+          $open"
