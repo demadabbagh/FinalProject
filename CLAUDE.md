@@ -74,6 +74,7 @@ Decided with the team (2026-12-13). Do not add or swap major libraries without a
 | Testing | **pytest** (backend + AI), **Vitest** (React), **Playwright** (E2E), **Locust** (load) |
 | CI | **GitHub Actions** (free plan). No merge unless all checks pass |
 | Run / deploy | **Docker Compose** locally (Django, Assistant API, Celery, Redis, Ollama, frontend), cloud-ready with the same setup |
+| Development database | **Local PostgreSQL in Docker** for each developer, with the same roles and RLS. Supabase is the shared environment for joint tests and demos, and the final system |
 
 ### Critical implementation rules
 - **RLS with Django:** Django must connect with a **dedicated, limited DB role**, never `postgres` or the service role (they bypass RLS). On every request, set the current store in the DB session (for example, `SET LOCAL app.current_store_id`), and make RLS policies filter on it. Isolation is enforced in **both** app code and the database.
@@ -136,8 +137,57 @@ Decided with the team (2026-12-13). Do not add or swap major libraries without a
 
 ## Workflow
 
-- **Git:** one **branch per feature**, merged through a pull request. Never commit directly to `main`.
-- **The user makes all commits.** Claude never runs `git commit` or `git push`, and never opens PRs. When work is ready, tell the user which files changed and suggest a commit message.
+Decided with the team (2026-12-30). The team has two people. Work is split **by task**: each one takes the next free issue.
+
+### Phases
+Work goes phase by phase. Each phase is a GitHub **milestone**, includes backend, screens and tests, and ends with a demo and a tag on `main`. Do not start a new phase before the team closes the current one.
+
+| Phase | Content |
+|---|---|
+| 0. Foundation | Project structure, Docker, CI, module boundaries, KRN |
+| 1. Users, permissions and stores | PLT, app shell in three languages, base of the alerts (ALR) |
+| 2. Products and suppliers | MD |
+| 3. Sales, import and inventory | SAL, PRM, IMP, INV, data generator |
+| 4. Returns, employees, finance and reports | RET, EMP, FIN, RPT |
+| 5. Forecasting, purchasing and recommendations | FCS, PUR, TGT, REC, simulation |
+| 6. Smart assistant and alerts | AST, AI Service Layer, the rest of ALR |
+| 7. Quality, documents and delivery | Load and security tests, deployment, simulator demo screen, academic documents |
+
+- **Alerts:** the base is built in phase 1, and every phase adds its own alert types.
+- **Simulator:** data generator in phase 3, simulation in phase 5, demo screen in phase 7.
+
+### Issues and board (mandatory)
+Every piece of work has a GitHub issue. The [board](https://github.com/users/Alishabany565/projects/2) shows its status: **To do → In progress → In review → Done** (In review means that the PR is open and waits for the CI checks). The assignee is the person who works on it. Do all of this without being reminded:
+
+1. **Before starting:** run `scripts/issue.sh list` to see who works on what. Never take an issue that belongs to the other team member.
+2. **When starting an issue, first of all:** run `scripts/issue.sh start <number>`, before the plan and before any file changes. It sets In progress and the assignee. If it warns about an unfinished dependency, tell the user before going on.
+3. **Plan, approval, code:** read the issue and its references, show the user a short plan (what, which files, open decisions as options), and write code only after the user approves it.
+4. **Before saying it is ready:** go over every "Done when" point. Tick it in the issue only if it was really checked, and say honestly what is still open.
+5. **When the user opened the PR:** run `scripts/issue.sh review <number>`. The PR text has `Closes #<number>`, or `Part of #<number>` while it has open sub-issues.
+6. **After the merge** the issue closes by itself, and the next `start` or `list` moves it to Done.
+7. **If work stops:** run `scripts/issue.sh todo <number>` and write in the issue what is done and what is left.
+
+**Sub-issues.** When work on an issue shows something that was not planned:
+- **Needed to finish this issue** → a **sub-issue** of it. Show it to the user, create it, then run `scripts/issue.sh sub <parent> <number>`. Title: `[<parent id>.<n>] Name`, for example `[P3-05.1] Lock order for transfers`. It has its own status, assignee, branch and PR.
+- **Useful, but this issue can be finished without it** → a normal new issue in the right phase.
+- **Not in intent.md** → stop and ask the team first (Golden Rule 1).
+- **A parent closes only after all its sub-issues are closed.** While one is open, the parent's PR says `Part of #<number>` and not `Closes`. If the parent is closed too early, the workflow `keep-parent-open.yml` opens it again.
+- When the last sub-issue closes, go over the "Done when" points of the parent again. Closing it is then done by its own PR, or by the user if nothing is left to change.
+
+New issues:
+- Written in **English**, with the sections of [.github/ISSUE_TEMPLATE/task.md](.github/ISSUE_TEMPLATE/task.md): what we are building, scope, done when, depends on, references.
+- Title: `[P<phase>-<number>] Name`, with the next free number of the phase. Never reuse or change a number. Bugs: `[BUG] Name`.
+- One `type:` label (setup, feature, security, test, research, docs, release, bug), the `module:` / `area:` labels, and the milestone.
+- Show a new issue to the user before creating it, then put it on the board with `scripts/issue.sh add <number>`.
+- The repository is **public**: no secrets, personal details or real store data in issues.
+
+### Code
+- **Git:** one short **branch per issue** from `main`, named `<type>/<id>-<short-name>` (for example `feature/P3-05-inventory-engine`), merged through a pull request. Never commit directly to `main`.
+- **Merging a PR:** its author checks it and merges it. No approval of the other team member is needed. Before the user merges, Claude reports these three points, with the real results:
+  1. **Tests:** all checks pass (in CI, or locally until P0-05 is done). Never weaken, skip or delete a test to make them pass.
+  2. **Conflicts:** the branch is up to date with `main`, has no conflicts, and the tests pass on the combined code.
+  3. **Nothing approved has changed:** decisions in intent.md, and features, APIs and tests that are already on `main`, work as before. If the PR changes one of them, name it and get the user's approval first.
+- **The user makes all commits.** Claude never runs `git commit` or `git push`, and never opens PRs. When work is ready, tell the user which files changed and suggest a branch name and a commit message. Creating issues and changing their status is allowed, as described above.
 - **Testing: everything must be tested.** Every feature ships with tests. Pay special attention to:
   - tenant isolation and permission checks,
   - financial calculations, incomplete data, VAT exemptions and labor cost (no double counting),
